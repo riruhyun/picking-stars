@@ -57,7 +57,7 @@ def read_scored_places(path, places):
     if len(days) != 1 or pd.isna(days[0]):
         raise ValueError("예측 CSV에는 한 날짜의 결과만 있어야 합니다.")
 
-    # 점수 표를 CSV로 저장할 때 달라질 수 있는 좌표 끝자리 정규화
+    # 두 CSV의 같은 격자를 맞추기 위해 위도와 경도를 소수점 6자리로 반올림
     scores = scores.round({"latitude": 6, "longitude": 6})
     joined = places.merge(scores, on=COORDINATES, how="outer", validate="one_to_one", indicator=True)
     if joined.empty or not joined["_merge"].eq("both").all():
@@ -74,40 +74,9 @@ def read_scored_places(path, places):
     return date.fromisoformat(days[0]), joined, sky_score
 
 
-def inside_ring(longitude, latitude, ring):
-    inside = np.zeros(len(longitude), dtype=bool)
-    vertices = list(zip(ring, ring[1:] + ring[:1]))
-    for (x1, y1), (x2, y2) in vertices:
-        if y1 == y2:
-            continue
-        crossing = (y1 > latitude) != (y2 > latitude)
-        inside ^= crossing & (longitude < (x2 - x1) * (latitude - y1) / (y2 - y1) + x1)
-    return inside
-
-
-def inside_seoul(places, boundary):
-    longitude = places["longitude"].to_numpy()
-    latitude = places["latitude"].to_numpy()
-    inside = np.zeros(len(places), dtype=bool)
-    districts = json.loads(boundary.read_text(encoding="utf-8"))
-    for feature in districts["features"]:
-        geometry = feature["geometry"]
-        coordinates = geometry["coordinates"]
-        if geometry["type"] == "Polygon":
-            polygons = [coordinates]
-        elif geometry["type"] == "MultiPolygon":
-            polygons = coordinates
-        else:
-            continue
-        for outer, *holes in polygons:
-            district = inside_ring(longitude, latitude, outer)
-            for hole in holes:
-                district &= ~inside_ring(longitude, latitude, hole)
-            inside |= district
-    return places.loc[inside]
-
-
-def to_payload(day, places, boundary, sky_score, mean_cloud_cover):
+def to_payload(day, places, sky_score, mean_cloud_cover):
+    if places.empty:
+        raise ValueError("표시할 예보 격자가 없습니다.")
     if not 0 <= sky_score <= 1:
         raise ValueError("하늘 점수가 0~1 범위를 벗어났습니다.")
     scores = places[["place_score", "night_score"]]
@@ -115,9 +84,6 @@ def to_payload(day, places, boundary, sky_score, mean_cloud_cover):
         raise ValueError("격자 점수가 0~1 범위를 벗어났습니다.")
     if not np.isfinite(places[COORDINATES]).all().all() or places.duplicated(COORDINATES).any():
         raise ValueError("격자 좌표가 비어 있거나 중복되었습니다.")
-    seoul = inside_seoul(places, boundary)
-    if seoul.empty:
-        raise ValueError("서울 경계 안에 표시할 예보 격자가 없습니다.")
 
     payload = {
         "kind": "forecast",
@@ -131,7 +97,7 @@ def to_payload(day, places, boundary, sky_score, mean_cloud_cover):
                 "placeScore": round(place, 6),
                 "score": round(score, 6),
             }
-            for latitude, longitude, place, score in seoul[
+            for latitude, longitude, place, score in places[
                 [*COORDINATES, "place_score", "night_score"]
             ].itertuples(index=False, name=None)
         ],
@@ -161,7 +127,6 @@ def main():
     parser = argparse.ArgumentParser(description="서울 밤하늘 모델 결과를 웹 예보 JSON으로 저장합니다.")
     parser.add_argument("--date", type=date.fromisoformat, help="예보 시작일, 기본값은 서울의 오늘 날짜")
     parser.add_argument("--output", type=Path, required=True, help="예보 JSON을 저장할 경로")
-    parser.add_argument("--boundary", type=Path, default=WEB_REPO / "public/geo/seoul-gu.geojson")
     parser.add_argument("--env-file", type=Path, default=WEB_REPO / ".env")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--historical", action="store_true", help="저장소의 과거 관측 CSV로 모델 실행")
@@ -179,13 +144,13 @@ def main():
             day = args.date or datetime.now(SEOUL_TIME).date()
             sky_score, cloud_cover = infer(day, args.historical, args.env_file)
             places["night_score"] = places["place_score"] * sky_score
-        payload = to_payload(day, places, args.boundary, sky_score, cloud_cover)
+        payload = to_payload(day, places, sky_score, cloud_cover)
         write_forecast(args.output, payload)
     except (ImportError, KeyError, OSError, RuntimeError, ValueError) as error:
         print(f"예보 생성 실패: {error}", file=sys.stderr)
         return 1
 
-    print(f"{day} 밤 예보 · 서울 격자 {len(payload['cells']):,}개 · {args.output}")
+    print(f"{day} 밤 예보 · 서울권 격자 {len(payload['cells']):,}개 · {args.output}")
     return 0
 
 
