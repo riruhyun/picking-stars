@@ -1,3 +1,5 @@
 __pycache__
 deprecated/
 school*/
+.venv/
+.env
