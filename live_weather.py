@@ -1,5 +1,6 @@
 """서울 108번 지점과 종로구 측정소의 오전 관측자료를 4차 모델 입력으로 변환한다."""
 
+import os
 from pathlib import Path
 from time import sleep
 from urllib.parse import unquote
@@ -100,22 +101,28 @@ def _archived_weather(hours, key):
     return records[list(columns)].apply(pd.to_numeric, errors="coerce").rename(columns=columns)
 
 
-def live_morning(date):
+def live_morning(date, *, env_file=None):
     day = pd.Timestamp(date).normalize()
-    today = pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None).normalize()
+    now = pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None)
+    today = now.normalize()
     if not today - pd.DateOffset(months=3) <= day <= today:
         raise ValueError("실시간 PM10 조회 범위는 오늘부터 과거 3개월까지입니다.")
+    if day == today and now.hour < 6:
+        raise ValueError("오전 6시 관측이 끝난 뒤 오늘 밤 예보를 생성할 수 있습니다.")
     age_days = (today - day).days
     hours = pd.date_range(day + pd.Timedelta(hours=1), periods=6, freq="h")
+    names = ("KMA_KEY", "DATA_KEY") if day == today else ("DATA_KEY",)
     keys = {}
-    for line in (
-        (Path(__file__).resolve().parents[1] / ".env")
-        .read_text(encoding="utf-8-sig")
-        .splitlines()
-    ):
-        name, _, value = line.partition("=")
-        if name.strip() in ("KMA_KEY", "DATA_KEY"):
-            keys[name.strip()] = value.strip().strip('"').strip("'")
+    key_file = env_file if env_file is not None else Path(__file__).resolve().parents[1] / ".env"
+    if key_file.is_file():
+        for line in key_file.read_text(encoding="utf-8-sig").splitlines():
+            name, _, value = line.partition("=")
+            if name.strip() in names:
+                keys[name.strip()] = value.strip().strip('"').strip("'")
+    keys.update({name: os.environ[name] for name in names if os.environ.get(name)})
+    missing = [name for name in names if not keys.get(name)]
+    if missing:
+        raise ValueError("API 키 설정 필요: " + ", ".join(missing))
 
     if day < today:
         weather = _archived_weather(hours, keys["DATA_KEY"])
