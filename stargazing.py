@@ -32,19 +32,19 @@ def morning_features(weather, pm10):
     cloud_column = "전운량(10분위)"
     rain_column = "강수량(mm)"
 
-    # 오전 6시 관측값을 예측 기준일마다 한 행의 입력으로 둔다.
+    # 오전 6시 관측값을 예측 기준일마다 한 행의 입력으로 구성
     morning_weather = weather.between_time("01:00", "06:00")
     weather_at_six = morning_weather.between_time("06:00", "06:00")
     features = weather_at_six.drop(columns=rain_column).add_prefix("06시 ")
     features.index = features.index.normalize()
 
-    # 오전 1~6시 전운량은 평균을 내고, 강수량은 빈값을 0으로 채워 합산한다.
+    # 오전 1~6시 전운량은 평균, 강수량은 빈값을 0으로 채운 뒤 합산
     weather_dates = morning_weather.index.normalize()
     features["01~06시 평균 전운량(10분위)"] = morning_weather[cloud_column].groupby(weather_dates).mean()
     morning_rain = morning_weather[rain_column].fillna(0)
     features["01~06시 누적 강수량(mm)"] = morning_rain.groupby(weather_dates).sum()
 
-    # 오전 PM10을 날짜별로 평균 내고 예측 기준일에 맞춰 붙인다.
+    # 오전 PM10의 날짜별 평균을 예측 기준일에 맞춰 추가
     morning_pm10 = pm10.between_time("01:00", "06:00")["농도"]
     pm10_dates = morning_pm10.index.normalize()
     features["01~06시 평균 PM10"] = morning_pm10.groupby(pm10_dates).mean()
@@ -58,7 +58,7 @@ def fit_cloud_mlp(X_train_scaled, y_train):
 
     keras.utils.set_random_seed(42)
 
-    # 오전 관측값을 입력받아 밤 다섯 시각의 전운량을 예측한다.
+    # 오전 관측값으로 밤 다섯 시각의 전운량 예측
     mlp_model = keras.Sequential()
     mlp_model.add(keras.Input(shape=(X_train_scaled.shape[1],)))
     mlp_model.add(keras.layers.Dense(32, activation="relu"))
@@ -78,7 +78,7 @@ def night_factor(cloud_tenths, brightness_model):
         raise ValueError("다섯 시각의 유효한 전운량 예측이 필요한다.")
     condition = np.clip(cloud, 0, 10) / 10
     brightness = brightness_model.predict(pd.DataFrame({"condition": condition}))
-    # 완전히 흐린 밤의 밝기를 0점, 맑은 밤의 밝기를 1점으로 놓는다.
+    # 완전히 흐린 밤의 밝기를 0점, 맑은 밤의 밝기를 1점으로 설정
     hourly_scores = (brightness - overcast) / (clear - overcast)
     hourly_scores = np.clip(hourly_scores, 0, 1)
     return hourly_scores.mean()

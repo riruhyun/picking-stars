@@ -46,7 +46,7 @@ def infer(day, historical, env_file):
 
         morning = live_morning(day, env_file=env_file)
 
-    # 학습 때의 열 순서로 오전 자료 한 행을 만들고 표준화한다.
+    # 학습 때의 열 순서로 만든 오전 자료 한 행을 표준화
     morning = morning.loc[medians.index].fillna(medians)
     inputs = morning.to_frame().T
     scaled_inputs = scaler.transform(inputs)
@@ -61,7 +61,7 @@ def read_scored_places(path, places):
     if len(days) != 1 or pd.isna(days[0]):
         raise ValueError("예측 CSV에는 한 날짜의 결과만 있어야 한다.")
 
-    # 두 CSV의 같은 격자를 맞추기 위해 위도와 경도를 소수점 여섯째 자리까지 반올림한다.
+    # 두 CSV의 같은 격자를 맞추기 위해 위도와 경도를 소수점 여섯째 자리까지 반올림
     scores = scores.round({"latitude": 6, "longitude": 6})
     joined = places.merge(scores, on=COORDINATES, how="outer", validate="one_to_one", indicator=True)
     if joined.empty or not joined["_merge"].eq("both").all():
@@ -117,7 +117,7 @@ def write_forecast(path, payload):
         try:
             header = payload.copy()
             cells = header.pop("cells")
-            # 마지막 중괄호 자리에 격자 목록을 이어 쓰고, 격자마다 줄을 바꾼다.
+            # 마지막 중괄호 자리에 격자 목록을 이어 쓰고 격자마다 줄바꿈
             output.write(json.dumps(header, allow_nan=False, separators=(",", ":"))[:-1])
             output.write(',\n"cells":[\n')
             for index, cell in enumerate(cells):

@@ -45,7 +45,7 @@ def _seoul_weather(text, hours):
             raise ValueError(
                 f"서울 108번 지점의 {hour:%m월 %d일 %H시} 관측 행이 없다."
             )
-        # RN은 겨울철에 03시와 06시를 기준으로 한 3시간 누적량으로 제공된다.
+        # 겨울철 RN은 03시와 06시를 기준으로 제공되는 3시간 누적량
         rain = float(fields[15])
         if hour.month in (11, 12, 1, 2, 3) and hour.hour not in (3, 6):
             rain = float("nan")
@@ -115,7 +115,7 @@ def _read_keys(names, env_file):
             name, _, value = line.partition("=")
             if name.strip() in names:
                 keys[name.strip()] = value.strip().strip('"').strip("'")
-    # 같은 키가 두 곳에 있으면 환경 변수의 값을 사용한다.
+    # 같은 키가 두 곳에 있으면 환경 변수의 값 사용
     missing = []
     for name in names:
         if os.environ.get(name):
@@ -170,7 +170,7 @@ def live_morning(date, *, env_file=None):
     for item in result["body"]["items"]:
         by_hour[item["dataTime"]] = item.get("pm10Value")
 
-    # 관측 시각 순서대로 농도를 모은다. 숫자로 바꿀 수 없는 값은 결측이다.
+    # 관측 시각 순서대로 농도를 모으고 숫자로 바꿀 수 없는 값은 결측 처리
     values = []
     for hour in hours:
         values.append(by_hour.get(hour.strftime("%Y-%m-%d %H:%M")))
